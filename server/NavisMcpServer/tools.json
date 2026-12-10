@@ -267,6 +267,54 @@
       }
     },
     {
+      "name": "rename_clash_test",
+      "description": "Rename clash tests or clash groups in place — results, groups, statuses, comments and run history stay (unlike deleting and re-creating a test). One test: test_name + new_name. One group: test_name + group_name + new_name. Many: find + replace a text in all test names (test_names to limit, include_groups for group names too). dry_run=true lists the changes without making them. Refuses names that would end up twice.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "test_name": {
+            "type": "string"
+          },
+          "group_name": {
+            "type": "string",
+            "description": "Rename this group of test_name instead of the test."
+          },
+          "new_name": {
+            "type": "string"
+          },
+          "find": {
+            "type": "string",
+            "description": "Text to replace in names (instead of test_name + new_name)."
+          },
+          "replace": {
+            "type": "string",
+            "description": "Replacement for find (may be empty)."
+          },
+          "ignore_case": {
+            "type": "boolean",
+            "default": false
+          },
+          "include_groups": {
+            "type": "boolean",
+            "default": false,
+            "description": "With find: also rename the clash groups."
+          },
+          "test_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With find: only these tests."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": []
+      }
+    },
+    {
       "name": "delete_clash_test",
       "description": "Delete a clash test by name.",
       "inputSchema": {
@@ -1643,7 +1691,7 @@
     },
     {
       "name": "get_viewpoint",
-      "description": "Full camera of a saved viewpoint (or of the current view without name): position, direction, up, target, projection, field of view or orthographic height, focal distance, speeds, lighting, render style, section; for a saved one also how many hidden items and colour overrides it stores.",
+      "description": "Full camera of a saved viewpoint (or of the current view without name): position, direction, up, target, projection, field of view or orthographic height, focal distance, speeds, lighting, render style, section; for a saved one also how many hidden items and colour overrides it stores. Also the viewpoint's comments.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1831,6 +1879,78 @@
         },
         "required": [
           "name"
+        ]
+      }
+    },
+    {
+      "name": "add_viewpoint_comment",
+      "description": "Add a comment to a saved viewpoint (its Comments tab, e.g. meeting notes). get_viewpoint lists the comments.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Viewpoint path or name."
+          },
+          "comment": {
+            "type": "string"
+          },
+          "comment_status": {
+            "type": "string",
+            "enum": [
+              "New",
+              "Active",
+              "Approved",
+              "Resolved"
+            ],
+            "default": "New"
+          },
+          "author": {
+            "type": "string",
+            "description": "Default: the Windows user."
+          }
+        },
+        "required": [
+          "name",
+          "comment"
+        ]
+      }
+    },
+    {
+      "name": "edit_viewpoint_comment",
+      "description": "Change the text and/or status of one comment of a saved viewpoint, or delete it (index as get_viewpoint shows it, from 1). In Navisworks 2026 a changed comment gets the current date.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Viewpoint path or name."
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "comment": {
+            "type": "string",
+            "description": "New text."
+          },
+          "comment_status": {
+            "type": "string",
+            "enum": [
+              "New",
+              "Active",
+              "Approved",
+              "Resolved"
+            ]
+          },
+          "delete": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "name",
+          "index"
         ]
       }
     },
@@ -2390,6 +2510,20 @@
           "width": {
             "type": "integer",
             "default": 1280
+          },
+          "zoom_out": {
+            "type": "number",
+            "default": 2,
+            "description": "How far the camera stays back: 1 = the clash box plus padding fills the picture, 2 (default) = about half of it."
+          },
+          "direction": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "View direction [x, y, z]; default: the current one."
           }
         },
         "required": [
@@ -2542,6 +2676,9 @@
         "test_name": "name",
         "max_results": "limit"
       }
+    },
+    "rename_clash_test": {
+      "route": "/clash/rename"
     },
     "delete_clash_test": {
       "route": "/clash/delete",
@@ -2696,6 +2833,12 @@
     },
     "move_viewpoint": {
       "route": "/viewpoints/move"
+    },
+    "add_viewpoint_comment": {
+      "route": "/viewpoints/comment/add"
+    },
+    "edit_viewpoint_comment": {
+      "route": "/viewpoints/comment/edit"
     },
     "list_model_files": {
       "route": "/model/files"

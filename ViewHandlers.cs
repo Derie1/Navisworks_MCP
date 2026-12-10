@@ -151,6 +151,50 @@ namespace NavisworksMcpAddin
             doc.CurrentViewpoint.CopyFrom(vp);
         }
 
+        // Put the camera so that the whole box fits the picture with a margin
+        // (ZoomBox ignores any margin and goes right up to a small box). Looks
+        // along `direction` or, by default, the current view direction.
+        // Returns the distance from the camera to the box centre.
+        private static double FrameBox(Document doc, BoundingBox3D box, double margin, double[] direction)
+        {
+            Viewpoint vp = doc.CurrentViewpoint.CreateCopy();
+            double[] dir = direction ?? Rotate(vp.Rotation, 0, 0, -1);
+            double len = Math.Sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+            if (len < 1e-9) throw new ArgumentException("direction must not be zero");
+            dir = new[] { dir[0] / len, dir[1] / len, dir[2] / len };
+
+            Point3D c = box.Center;
+            double radius = Math.Max(1e-3, 0.5 * Math.Sqrt(box.Size.X * box.Size.X + box.Size.Y * box.Size.Y + box.Size.Z * box.Size.Z))
+                            * Math.Max(1.0, margin);
+
+            double dist;
+            if (vp.Projection == ViewpointProjection.Perspective)
+            {
+                double vfov = vp.HeightField > 1e-6 ? vp.HeightField : Math.PI / 4;
+                double aspect = vp.AspectRatio > 1e-6 ? vp.AspectRatio : 1.0;
+                double hfov = 2 * Math.Atan(Math.Tan(vfov / 2) * aspect);
+                double half = Math.Min(vfov, hfov) / 2;
+                dist = radius / Math.Sin(half);
+            }
+            else
+            {
+                double aspect = vp.AspectRatio > 1e-6 ? vp.AspectRatio : 1.0;
+                vp.HeightField = 2 * radius / Math.Min(1.0, aspect);
+                dist = radius * 3;
+            }
+
+            vp.Position = new Point3D(c.X - dir[0] * dist, c.Y - dir[1] * dist, c.Z - dir[2] * dist);
+            vp.AlignDirection(new Vector3D(dir[0], dir[1], dir[2]));
+            Vector3D up = vp.HasWorldUpVector ? new Vector3D(vp.WorldUpVector.X, vp.WorldUpVector.Y, vp.WorldUpVector.Z)
+                                              : new Vector3D(0, 0, 1);
+            // Looking straight along "up" leaves no upright picture: keep +Y then.
+            if (Math.Abs(dir[0] * up.X + dir[1] * up.Y + dir[2] * up.Z) > 0.999) up = new Vector3D(0, 1, 0);
+            vp.AlignUp(up);
+            vp.FocalDistance = dist;
+            doc.CurrentViewpoint.CopyFrom(vp);
+            return dist;
+        }
+
         private static BoundingBox3D Inflate(BoundingBox3D box, double by)
         {
             if (box == null || box.IsEmpty || by == 0) return box;

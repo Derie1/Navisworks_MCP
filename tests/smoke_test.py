@@ -764,6 +764,97 @@ def name_checks(j, names):
                      and f"pid {r['pid']}, {os.path.basename(r['document'])}") or f"FAIL {r}")
 
 
+def stage4_checks(j, names):
+    """2.5.3+: rename clash tests / groups, zoom_to_clash camera, viewpoint comments; on Master_clash.nwf."""
+    import math
+    check("open_document Master_clash.nwf (rename)", "/model/open", {"path": j("Master_clash.nwf"), "discard_changes": True})
+    check("run MCP smoke (wait)", "/clash/run", {"name": "MCP smoke", "wait": True})
+    total0 = call("/clash/summary", {"test_name": "MCP smoke"})["tests"][0]["total"]
+
+    def names_now():
+        return [t["name"] for t in call("/clash/list").get("tests", [])]
+
+    check("rename_clash_test dry run", "/clash/rename", {"test_name": "MCP smoke", "new_name": "MCP smoke 2", "dry_run": True},
+          lambda r: (r["renamed"] == 0 and len(r["changes"]) == 1 and "MCP smoke" in names_now()) or f"FAIL {r}")
+    check("rename_clash_test MCP smoke -> MCP smoke 2", "/clash/rename", {"test_name": "MCP smoke", "new_name": "MCP smoke 2"},
+          lambda r: (r["renamed"] == 1 and "MCP smoke 2" in names_now() and "MCP smoke" not in names_now()) or f"FAIL {r}")
+    check("results kept after renaming", "/clash/summary", {"test_name": "MCP smoke 2"},
+          lambda r: r["tests"][0]["total"] == total0 or f"FAIL {r['tests'][0]['total']} != {total0}")
+    check("create_clash_test MCP other", "/clash/create", {"name": "MCP other", "type": "Hard"})
+    check("rename onto an existing name -> error", "/clash/rename", {"test_name": "MCP other", "new_name": "mcp smoke 2"},
+          expect_error=True)
+    check("rename to empty -> error", "/clash/rename", {"test_name": "MCP other", "new_name": " "}, expect_error=True)
+    check("rename unknown test -> error", "/clash/rename", {"test_name": "No such test", "new_name": "x"}, expect_error=True)
+    check("find/replace dry run 'smoke' -> 'rauch'", "/clash/rename", {"find": "smoke", "replace": "rauch", "dry_run": True},
+          lambda r: (len(r["changes"]) == 1 and r["changes"][0]["to"] == "MCP rauch 2") or f"FAIL {r}")
+    check("find/replace 'MCP ' -> 'T-' in both tests", "/clash/rename", {"find": "MCP ", "replace": "T-"},
+          lambda r: (r["renamed"] == 2 and {"T-smoke 2", "T-other"} <= set(names_now())) or f"FAIL {r} {names_now()}")
+    check("find/replace onto one name -> error", "/clash/rename", {"find": "other", "replace": "smoke 2"}, expect_error=True)
+    check("create_clash_group Neue Gruppe", "/clash/group/create", {"test_name": "T-smoke 2", "group_name": "Neue Gruppe"})
+    check("rename a clash group", "/clash/rename",
+          {"test_name": "T-smoke 2", "group_name": "Neue Gruppe", "new_name": "Gruppe A"},
+          lambda r: (r["renamed"] == 1 and r["changes"][0]["kind"] == "group"
+                     and any(g["name"] == "Gruppe A" for g in call("/clash/group/list", {"test_name": "T-smoke 2"})["groups"]))
+                    or f"FAIL {r}")
+    check("find/replace with include_groups", "/clash/rename",
+          {"find": "Gruppe", "replace": "Group", "include_groups": True, "test_names": ["T-smoke 2"]},
+          lambda r: (any(c["kind"] == "group" and c["to"] == "Group A" for c in r["changes"])) or f"FAIL {r}")
+    check("delete_clash_test T-other", "/clash/delete", {"name": "T-other"})
+
+    # zoom_to_clash camera: whole clash in the picture, at a distance that grows with zoom_out.
+    res = call("/clash/results", {"name": "T-smoke 2", "limit": 1}).get("results", [])
+    if res:
+        cname, center = res[0]["name"], res[0].get("center")
+        z1 = check("zoom_to_clash default", "/clash/result/zoom", {"test_name": "T-smoke 2", "clash_name": cname},
+                   lambda r: (r["cameraDistance"] > 0 and f"distance {r['cameraDistance']}") or f"FAIL {r}")
+        d1 = z1.get("cameraDistance", 0)
+        cam = call("/viewpoints/current").get("camera", {})
+        if center and cam.get("position"):
+            dist = math.dist(cam["position"], center)
+            ok = abs(dist - d1) <= max(0.05 * d1, 0.01)
+            results.append(("camera at cameraDistance from the clash", ok))
+            print(f"[{'PASS' if ok else 'FAIL'}] {'camera at cameraDistance from the clash':<44}         {dist:.3f} vs {d1}")
+        check("zoom_to_clash zoom_out=4 -> twice as far", "/clash/result/zoom",
+              {"test_name": "T-smoke 2", "clash_name": cname, "zoom_out": 4},
+              lambda r: (abs(r["cameraDistance"] - 2 * d1) <= 0.02 * d1 and f"{r['cameraDistance']}") or f"FAIL {r['cameraDistance']} vs {2 * d1}")
+        check("zoom_to_clash direction [1,0,0]", "/clash/result/zoom",
+              {"test_name": "T-smoke 2", "clash_name": cname, "direction": [1, 0, 0], "capture": True, "width": 800},
+              lambda r: (close(call("/viewpoints/current")["camera"]["direction"], [1, 0, 0]) and save_image(r, j("04_clash_framed.png")))
+                        or "FAIL direction")
+    else:
+        print("[SKIP] no clash result: zoom_to_clash camera checks skipped")
+
+    # Viewpoint comments
+    check("save_viewpoint MCP/Notes", "/viewpoints/save", {"name": "MCP/Notes"})
+    check("add_viewpoint_comment 1", "/viewpoints/comment/add",
+          {"name": "MCP/Notes", "comment": "Abstimmung mit HLS: Rohr verlegen"},
+          lambda r: (len(r["comments"]) == 1 and r["comments"][0]["author"] and r["comments"][0]["status"] == "New"
+                     and f"{r['comments'][0]['author']}: {r['comments'][0]['body']}") or f"FAIL {r}")
+    check("add_viewpoint_comment 2 (Active, author)", "/viewpoints/comment/add",
+          {"name": "Notes", "comment": "Второй комментарий", "comment_status": "Active", "author": "MCP test"},
+          lambda r: (len(r["comments"]) == 2 and r["comments"][1]["author"] == "MCP test"
+                     and r["comments"][1]["status"] == "Active") or f"FAIL {r}")
+    check("edit_viewpoint_comment 1: text + Resolved", "/viewpoints/comment/edit",
+          {"name": "Notes", "index": 1, "comment": "Erledigt", "comment_status": "Resolved"},
+          lambda r: (r["comments"][0]["body"] == "Erledigt" and r["comments"][0]["status"] == "Resolved"
+                     and len(r["comments"]) == 2) or f"FAIL {r}")
+    check("edit_viewpoint_comment 2: delete", "/viewpoints/comment/edit", {"name": "Notes", "index": 2, "delete": True},
+          lambda r: (len(r["comments"]) == 1 and r["deleted"]) or f"FAIL {r}")
+    check("edit_viewpoint_comment bad index -> error", "/viewpoints/comment/edit", {"name": "Notes", "index": 5, "delete": True},
+          expect_error=True)
+    check("edit_viewpoint_comment nothing to change -> error", "/viewpoints/comment/edit", {"name": "Notes", "index": 1},
+          expect_error=True)
+    check("add_viewpoint_comment empty -> error", "/viewpoints/comment/add", {"name": "Notes", "comment": ""}, expect_error=True)
+    check("list_viewpoints: comment count", "/viewpoints/list", None,
+          lambda r: (next(v for v in r["viewpoints"] if v["name"] == "MCP/Notes")["comments"] == 1) or f"FAIL {r}")
+    check("save_document Master_253.nwf", "/model/save", {"path": j("Master_253.nwf")})
+    check("open_document Master_253.nwf", "/model/open", {"path": j("Master_253.nwf"), "discard_changes": True})
+    check("renamed test and group survive save + reopen", "/clash/group/list", {"test_name": "T-smoke 2"},
+          lambda r: any(g["name"] == "Group A" for g in r["groups"]) or f"FAIL {r}")
+    check("viewpoint comment survives save + reopen", "/viewpoints/get", {"name": "MCP/Notes"},
+          lambda r: (len(r["comments"]) == 1 and r["comments"][0]["body"] == "Erledigt") or f"FAIL {r.get('comments')}")
+
+
 def main():
     if len(sys.argv) != 6:
         sys.exit(__doc__)
@@ -955,6 +1046,8 @@ def main():
         export_checks(j, names)
     if version >= (2, 4) and tuple(int(x) for x in str(health.get("version")).split(".")[:3]) >= (2, 4, 7):
         name_checks(j, names)
+    if health.get("routes", 0) >= 89:
+        stage4_checks(j, names)
     transform_checks(j, names)
 
     passed = sum(ok for _, ok in results)

@@ -26,6 +26,15 @@
                     Text="MCP Bridge"
                     Orientation="Vertical"/>
 
+                <local:NWRibbonButton
+                    x:Uid="Button_MCPBridgeStop"
+                    Id="ID_MCPBridgeStopButton"
+                    Size="Large"
+                    KeyTip="S"
+                    ShowText="True"
+                    Text="Stop Bridge"
+                    Orientation="Vertical"/>
+
             </RibbonPanelSource>
         </RibbonPanel>
     </RibbonTab>

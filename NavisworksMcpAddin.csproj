@@ -77,7 +77,7 @@
   <ItemGroup>
     <None Include="en-US\MCPBridge.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="en-US\MCPBridge.xaml" Link="de-DE\MCPBridge.xaml" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Images\MCPBridge_*.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Images\MCPBridge*.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- No NuGet packages — JSON is hand-rolled to avoid version conflicts with

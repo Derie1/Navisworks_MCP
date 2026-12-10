@@ -139,20 +139,24 @@ namespace NavisworksMcpAddin
 
             BoundingBox3D box = r.ViewBounds != null && !r.ViewBounds.IsEmpty ? r.ViewBounds : r.BoundingBox;
             if (box == null || box.IsEmpty) box = both.BoundingBox();
-            // Zooming to the bare clash box puts the camera inside the
-            // elements; by default leave a margin as large as the box itself.
+            // The section box gets a margin as large as the clash box itself.
             double padding = GetDouble(body, "padding",
                 Math.Max(box.Size.X, Math.Max(box.Size.Y, box.Size.Z)));
             if (GetBool(body, "section", false))
             {
                 SetSectionBox(RequireView(doc), Inflate(r.BoundingBox ?? box, padding));
             }
-            ZoomTo(doc, Inflate(box, padding));
+            // The camera: ZoomBox goes right up to a small clash. Frame the
+            // clash box plus padding, times `zoom_out` (default 2): the clash
+            // takes about half of the picture.
+            double zoomOut = Math.Max(1.0, GetDouble(body, "zoom_out", 2.0));
+            double distance = FrameBox(doc, Inflate(box, padding), zoomOut, GetVector(body, "direction"));
 
             var result = new Dictionary<string, object>
             {
                 ["test_name"] = testName,
-                ["clash"] = DescribeClashResult(r, null)
+                ["clash"] = DescribeClashResult(r, null),
+                ["cameraDistance"] = Math.Round(distance, 3)
             };
             if (GetBool(body, "capture", false))
             {
@@ -658,7 +662,17 @@ namespace NavisworksMcpAddin
         {
             if (comments == null || comments.Count == 0) return "";
             return string.Join(" | ", comments.Cast<Comment>().Select(c =>
-                $"{FormatTime(c.CreationDate)} {c.Author}: {c.Body}".Trim()));
+                $"{FormatTime(c.CreationDate)} {CommentAuthorName(c)}: {c.Body}".Trim()));
+        }
+
+        // 2027: the author is an Assignee (its ToString is not the name).
+        private static string CommentAuthorName(Comment c)
+        {
+#if NAVIS_2027_OR_LATER
+            return c.Author?.DisplayName ?? "";
+#else
+            return c.Author ?? "";
+#endif
         }
 
         private static void WriteCsv(string path, string[] header, List<string[]> rows)

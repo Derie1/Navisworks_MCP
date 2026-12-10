@@ -82,7 +82,8 @@ namespace NavisworksMcpAddin
                             type = "viewpoint",
                             folder = prefix.TrimEnd('/'),
                             hiddenItems = sv.ContainsVisibilityOverrides,
-                            colorOverrides = sv.ContainsAppearanceOverrides
+                            colorOverrides = sv.ContainsAppearanceOverrides,
+                            comments = sv.Comments?.Count ?? 0
                         });
                     }
                     else if (si is GroupItem g)
@@ -279,6 +280,7 @@ namespace NavisworksMcpAddin
                 camera = DescribeViewpoint(sv.Viewpoint),
                 hiddenItems = hiddenCount,
                 colorOverrides = colorCount,
+                comments = DescribeComments(sv.Comments),
                 cameraJson = raw ? SafeCameraJson(sv.Viewpoint) : null
             };
         }
@@ -488,6 +490,95 @@ namespace NavisworksMcpAddin
                 renderStyle = vp.HasRenderStyle ? vp.RenderStyle.ToString() : null,
                 section
             };
+        }
+
+        // ── Comments ────────────────────────────────────────────────────────
+        // The Comments tab of a saved viewpoint (meeting notes). 1-based index
+        // as shown in the answer of get_viewpoint.
+
+        private static List<object> DescribeComments(CommentCollection comments)
+        {
+            var list = new List<object>();
+            if (comments == null) return list;
+            int i = 0;
+            foreach (Comment c in comments)
+            {
+                i++;
+                list.Add(new
+                {
+                    index = i,
+                    body = c.Body,
+                    author = CommentAuthorName(c),
+                    status = c.Status.ToString(),
+                    created = FormatTime(c.CreationDate)
+                });
+            }
+            return list;
+        }
+
+        public static object ViewpointCommentAdd(Dictionary<string, object> body)
+        {
+            var doc = RequireDocument();
+            SetLoc loc = LocateViewpoint(doc, GetString(body, "name", null), true);
+            string text = GetString(body, "comment", null);
+            if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("comment is required");
+            CommentStatus status = ParseCommentStatus(GetString(body, "comment_status", null));
+            string author = GetString(body, "author", Environment.UserName);
+            doc.SavedViewpoints.AddComment(loc.Item, NewComment(text, status, author));
+            var now = LocateViewpoint(doc, loc.Path, true).Item;
+            return new { path = loc.Path, comments = DescribeComments(now.Comments) };
+        }
+
+        // Change the text or status of one comment, or delete it.
+        public static object ViewpointCommentEdit(Dictionary<string, object> body)
+        {
+            var doc = RequireDocument();
+            SetLoc loc = LocateViewpoint(doc, GetString(body, "name", null), true);
+            var old = loc.Item.Comments?.Cast<Comment>().ToList() ?? new List<Comment>();
+            int index = GetInt(body, "index", 0);
+            if (index < 1 || index > old.Count)
+                throw new ArgumentException($"index must be 1..{old.Count} (see get_viewpoint)");
+            bool delete = GetBool(body, "delete", false);
+            string text = GetString(body, "comment", null);
+            string statusText = GetString(body, "comment_status", null);
+            if (!delete && text == null && statusText == null)
+                throw new ArgumentException("pass comment and/or comment_status, or delete=true");
+
+            var updated = new CommentCollection();
+            for (int i = 0; i < old.Count; i++)
+            {
+                Comment c = old[i];
+                if (i != index - 1) { updated.Add(new Comment(c)); continue; }
+                if (delete) continue;
+                CommentStatus status = statusText != null ? ParseCommentStatus(statusText) : c.Status;
+                updated.Add(ReplaceComment(c, text ?? c.Body, status));
+            }
+            doc.SavedViewpoints.EditComments(loc.Item, updated);
+            var now = LocateViewpoint(doc, loc.Path, true).Item;
+            return new { path = loc.Path, deleted = delete, comments = DescribeComments(now.Comments) };
+        }
+
+        private static Comment NewComment(string text, CommentStatus status, string author)
+        {
+#if NAVIS_2027_OR_LATER
+            return new Comment(text, status, new Assignee(author));
+#else
+            return new Comment(text, status, author);
+#endif
+        }
+
+        // The same comment with new text / status. 2027 keeps its date and id;
+        // in 2026 a comment is read-only, so it is re-created (dated now).
+        private static Comment ReplaceComment(Comment c, string text, CommentStatus status)
+        {
+#if NAVIS_2027_OR_LATER
+            var copy = new Comment(c);
+            copy.Body = text;
+            copy.Status = status;
+            return copy;
+#else
+            return new Comment(text, status, c.Author);
+#endif
         }
 
         // ── Folders, rename, move, delete ───────────────────────────────────

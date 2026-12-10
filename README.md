@@ -14,7 +14,7 @@
 > camera settings, CSV export of properties and Hide / Hide Unselected / Unhide on
 > Navisworks' own calls — nothing walks the whole model any more.
 
-> Control Autodesk Navisworks from Claude — model files, clash detection and grouping, selection sets, search sets, viewpoints, properties, view capture and sectioning, color overrides and visibility, model position, CSV export of properties — 85 tools through the Model Context Protocol.
+> Control Autodesk Navisworks from Claude — model files, clash detection and grouping, selection sets, search sets, viewpoints, properties, view capture and sectioning, color overrides and visibility, model position, CSV export of properties — 88 tools through the Model Context Protocol.
 
 <p align="center">
   <img src="docs/architecture.svg" alt="Architecture diagram" width="100%">
@@ -81,6 +81,7 @@ Navisworks does **not** scan `%APPDATA%\Autodesk\Navisworks <Product> <Year>\Plu
 1. Restart the AI client so it starts the new MCP server.
 2. Start Navisworks, switch to the **AI companion** ribbon tab and click **MCP Bridge**. The bridge does **not** start on its own — this click starts it, after every Navisworks start.
 3. A dialog confirms `Status: listening on http://localhost:8765/`. Clicking again shows the status and restarts the listener if it was down.
+4. **Stop Bridge** next to it stops the bridge in this window and frees port 8765 — to start it in another Navisworks window without closing this one.
 
 Or test from PowerShell with no MCP client involved:
 
@@ -88,16 +89,16 @@ Or test from PowerShell with no MCP client involved:
 Invoke-RestMethod http://localhost:8765/health
 # ok      : True
 # product : Navisworks
-# version : 2.5.0
+# version : 2.5.3
 # port    : 8765
-# routes  : 84
+# routes  : 89
 # pid          : 12345                                  <- which Navisworks process answers
 # document     : C:\Projects\Model.nwf                <- the document open in it
 # documentOpen : True
 # uiBusy       : False                                  <- True while Navisworks is busy (long call, dialog)
 ```
 
-If several Navisworks windows are open, the bridge runs in the one where the button was clicked first (the port is taken after that): `pid` and `document` show which one.
+If several Navisworks windows are open, the bridge runs in the one where the button was clicked first: MCP Bridge in another window then says the port is in use. `pid` and `document` show which window answers; **Stop Bridge** there and **MCP Bridge** in the other window moves the bridge.
 
 ### Connecting a client by hand
 
@@ -163,7 +164,7 @@ If the handler throws, the addin returns HTTP 500 with `{error, detail, path}`, 
 
 Most calls answer in milliseconds and time out after 30 s. Opening, appending, refreshing and saving models, running clash tests, auto-grouping and reports may take up to an hour on large projects.
 
-## Available tools (85)
+## Available tools (88)
 
 Argument names below are the **MCP tool argument names** (what the LLM sees). The addin's HTTP body uses some shorter aliases — the server does the rename.
 
@@ -228,6 +229,7 @@ Zoom and section box warn when the items span kilometres — usually files in di
 | `run_clash_test` | — | Run (update) one test (`test_name`), a list (`test_names`) or all tests; tests in folders too. Starts the run and answers at once; other commands are refused until it ends (follow with `health_check` → `uiBusy`, then `get_clash_summary`); `wait: true` blocks until done. |
 | `get_clash_results` | `test_name` | Results with status, distance, group, assignee, centre, both items and their model files. |
 | `get_clash_summary` | — | Per test: last run, total, counts by status, groups. |
+| `rename_clash_test` | `test_name` + `new_name`, or `find` + `replace` | Rename a test or (`group_name`) one of its groups in place — results, groups, statuses, comments and history stay. `find` / `replace` changes a text in many test names (`test_names` to limit, `include_groups` for groups too); `dry_run` lists the changes. Refuses names that would end up twice. |
 | `delete_clash_test` | `test_name` | Remove a test by name. |
 
 ### Clash results
@@ -237,7 +239,7 @@ Zoom and section box warn when the items span kilometres — usually files in di
 | `set_clash_result_status` | `test_name`, `clash_names[]`, `status` | Status of individual results, also inside groups. |
 | `assign_clashes` | `test_name`, `clash_names[]`, `assignee` | Assign results; an empty assignee unassigns. |
 | `add_clash_comment` | `test_name`, `clash_names[]`, `comment` | Add a comment (author defaults to the Windows user). |
-| `zoom_to_clash` | `test_name`, `clash_name` | Select both items, colour item 1 red and item 2 green, zoom; optional section box and image (`capture`). |
+| `zoom_to_clash` | `test_name`, `clash_name` | Select both items, colour item 1 red and item 2 green, put the camera so the clash fills about half of the picture (`zoom_out`, `direction`; answer: `cameraDistance`); optional section box and image (`capture`). |
 | `auto_group_clashes` | `test_name` | Group all ungrouped results of a top-level test by `model` (file of item A/B), `level` (nearest storey/level node) or `property` (category + property). |
 | `export_clash_report` | `path` | Report as .csv (Excel) or .html, optionally only some statuses. |
 
@@ -328,6 +330,7 @@ Paths work as for sets: `Коллизии/Этаж 1/Узел 3`, also inside vi
 | `set_camera` | — | Change the current view or a saved viewpoint (`name`, its overrides stay): `position`, `target` or `direction`, `up`, `projection`, `fov_deg`, `ortho_height`, `focal_distance`, speeds, `lighting`, `render_style`, `camera_json`. With target / direction the picture stays upright. |
 | `create_viewpoint_folder` / `rename_viewpoint` / `move_viewpoint` | `path` / `name` | Folders, rename, move — as for sets. |
 | `delete_viewpoint` | `name` | Delete; a non-empty folder only with `recursive=true`. |
+| `add_viewpoint_comment` / `edit_viewpoint_comment` | `name` (+ `comment` / `index`) | Comments tab of a saved viewpoint: add (status, author), change text / status or delete by its number in `get_viewpoint`. In 2026 a changed comment gets the current date. |
 
 The complete route list lives in `MCPBridgePlugin.cs` (`Dispatch`); the tool definitions in `server\NavisMcpServer\tools.json` (`tools` for the client, `bridge` for routes and renames). Planned tools are in [ROADMAP.md](ROADMAP.md).
 
@@ -343,10 +346,10 @@ The bridge starts only when you click **AI companion → MCP Bridge** in Naviswo
 Some Navisworks operations open a modal dialog (missing files when opening, file errors). While it is open the UI thread — and with it every bridge call — waits. Click it away in Navisworks.
 
 **Port 8765 already in use.**
-Edit the `Port` constant near the top of `MCPBridgePlugin.cs`, rebuild, reinstall. Then set the environment variable `NAVIS_MCP_PORT` for the MCP server to match.
+If MCP Bridge says so, the bridge most likely runs in another Navisworks window: click **Stop Bridge** there, then **MCP Bridge** here. For another program on the port: edit the `Port` constant near the top of `MCPBridgePlugin.cs`, rebuild, reinstall. Then set the environment variable `NAVIS_MCP_PORT` for the MCP server to match.
 
 **`no active document` although a model is open, or answers from the wrong model.**
-Several Navisworks windows run and the bridge started in another one (the first to take port 8765). `health_check` shows `pid` and `document`. Close the other windows, or click the button in the right one after closing the first.
+Several Navisworks windows run and the bridge started in another one (the first to take port 8765). `health_check` shows `pid` and `document`. Click **Stop Bridge** in that window and **MCP Bridge** in the right one.
 
 **Navisworks does not respond for a while on a large model.**
 `list_property_names`, `list_property_values`, `export_properties` and `get_model_statistics` walk items on the UI thread up to their limit (30–120 s by default) and then answer with `truncated=true`. Narrow the scope (`files`, `set_name`, selection) or lower `time_limit_s`; searches (`find_items`, `find_items_by_name`) use Navisworks' own search and take seconds.
@@ -394,12 +397,13 @@ Navisworks_MCP/
 ├── NavisworksMcpAddin.sln
 ├── MCPBridgePlugin.cs           ← ribbon command, HTTP listener, router, JSON, base handlers
 ├── en-US/MCPBridge.xaml         ← "AI companion" ribbon tab layout
-├── Images/MCPBridge_16/32.png   ← ribbon button icons
+├── Images/MCPBridge*_16/32.png  ← ribbon button icons (MCP Bridge, Stop Bridge)
 ├── ModelHandlers.cs             ← partial Handlers — open / append / remove / save / publish / convert
 ├── TransformHandlers.cs         ← partial Handlers — model position (Units and Transform)
 ├── ViewHandlers.cs              ← partial Handlers — capture, zoom, section box
 ├── ClashGroupHandlers.cs        ← partial Handlers — clash groups
 ├── ClashResultHandlers.cs       ← partial Handlers — clash result status / assignee / comments, zoom, auto-group, report
+├── ClashRenameHandlers.cs       ← partial Handlers — rename clash tests and groups
 ├── VisibilityHandlers.cs        ← partial Handlers — hide / hide unselected / unhide children / unhide all
 ├── PropertyHandlers.cs          ← partial Handlers — property names and values, scope walk with limits, typed values
 ├── SearchHandlers.cs            ← partial Handlers — find_items (AND / OR), search by name, statistics

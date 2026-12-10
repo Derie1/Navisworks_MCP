@@ -1,5 +1,5 @@
 // =============================================================================
-//  Navisworks MCP Bridge — full implementation (84 routes)
+//  Navisworks MCP Bridge — full implementation (89 routes)
 // =============================================================================
 //  >>> VERSION MARKER: FULL-V2 <<<
 //
@@ -37,8 +37,9 @@
 //                        /clash/group/ungrouped, /clash/compact,
 //                        /clash/result/{status,assign,comment,zoom}
 //                                                          ClashResultHandlers.cs
-//  Viewpoints      (11)  /viewpoints/{list,save,goto,update,delete,current,
-//                                     get,camera,rename,move,folder/create}
+//  Viewpoints      (13)  /viewpoints/{list,save,goto,update,delete,current,
+//                                     get,camera,rename,move,folder/create,
+//                                     comment/{add,edit}}
 //                                                          ViewpointHandlers.cs
 //
 //  Lifecycle
@@ -89,19 +90,25 @@ namespace NavisworksMcpAddin
     [RibbonTab(TabId, DisplayName = "AI companion")]
     [Command(ButtonId,
              DisplayName = "MCP Bridge",
-             ToolTip = "Status of the MCP bridge; restarts the listener if it is down",
+             ToolTip = "Start the MCP bridge in this Navisworks window, or show its status",
              Icon = "MCPBridge_16.png",
              LargeIcon = "MCPBridge_32.png")]
+    [Command(StopButtonId,
+             DisplayName = "Stop Bridge",
+             ToolTip = "Stop the MCP bridge and free port 8765, e.g. to start it in another Navisworks window",
+             Icon = "MCPBridgeStop_16.png",
+             LargeIcon = "MCPBridgeStop_32.png")]
     public class MCPBridgePlugin : CommandHandlerPlugin
     {
         // Ids shared with en-US\MCPBridge.xaml
         private const string TabId = "ID_AICompanionTab";
         private const string ButtonId = "ID_MCPBridgeButton";
+        private const string StopButtonId = "ID_MCPBridgeStopButton";
 
         // ── Configuration ───────────────────────────────────────────────────
         private const int Port = 8765;
-        private const string Version = "2.5.2";
-        private const int Routes = 86;
+        private const string Version = "2.5.3";
+        private const int Routes = 89;
         private static readonly string LogPath =
             Path.Combine(Path.GetTempPath(), "navisworks_mcp_addin.log");
 
@@ -110,14 +117,16 @@ namespace NavisworksMcpAddin
         private static Thread _listenerThread;
         private static SynchronizationContext _uiContext;
         private static readonly object _startLock = new object();
+        private static string _startError;
 
         // ─────────────────────────────────────────────────────────────────────
         //  Plugin lifecycle
         // ─────────────────────────────────────────────────────────────────────
 
         // Static ctor runs on the UI thread when Navisworks first creates the
-        // plugin — on the first click of the ribbon button. We capture the
-        // SynchronizationContext and start the listener.
+        // plugin — on the first click of one of its ribbon buttons. We capture
+        // the SynchronizationContext; the MCP Bridge button starts the listener
+        // (so a first click on Stop Bridge does not start it).
         static MCPBridgePlugin()
         {
             try
@@ -128,7 +137,6 @@ namespace NavisworksMcpAddin
                 {
                     Log("WARN: SynchronizationContext.Current was null in static ctor.");
                 }
-                TryStartListener();
             }
             catch (Exception ex)
             {
@@ -159,11 +167,27 @@ namespace NavisworksMcpAddin
                     Log("Captured UI SynchronizationContext from Execute().");
                 }
 
+                if (commandId == StopButtonId)
+                {
+                    bool wasRunning = StopListener();
+                    MessageBox.Show(
+                        $"Navisworks MCP Bridge {Version}\r\n\r\n" +
+                        (wasRunning
+                            ? $"Stopped. Port {Port} is free: the bridge can now be started in another Navisworks window."
+                            : "The bridge was not running in this Navisworks window.") +
+                        "\r\n\r\nClick MCP Bridge to start it again here.",
+                        "Navisworks MCP Bridge",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                    return 0;
+                }
+
                 TryStartListener();
 
-                string status = (_listener != null && _listener.IsListening)
+                bool listening = _listener != null && _listener.IsListening;
+                string status = listening
                     ? $"listening on http://localhost:{Port}/"
-                    : "NOT listening (see log)";
+                    : "NOT listening" + (_startError != null ? "\r\n\r\n" + _startError : " (see log)");
 
                 MessageBox.Show(
                     $"Navisworks MCP Bridge {Version}\r\n\r\n" +
@@ -172,7 +196,7 @@ namespace NavisworksMcpAddin
                     $"Log:    {LogPath}",
                     "Navisworks MCP Bridge",
                     MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
+                    listening ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             }
             catch (Exception ex)
             {
@@ -205,12 +229,42 @@ namespace NavisworksMcpAddin
                     _listenerThread.Start();
 
                     Log($"Listener started on http://localhost:{Port}/");
+                    _startError = null;
+                }
+                catch (HttpListenerException ex) when (ex.ErrorCode == 183 || ex.ErrorCode == 32 || ex.ErrorCode == 5)
+                {
+                    // 183 / 32: the prefix is already registered — another
+                    // Navisworks window (or another program) has the port.
+                    Log("Listener failed to start: " + ex);
+                    _listener = null;
+                    _startError = ex.ErrorCode == 5
+                        ? $"Access to port {Port} was denied (error 5)."
+                        : $"Port {Port} is already in use — the bridge probably runs in another Navisworks window. " +
+                          "Click Stop Bridge there (or close that window), then click MCP Bridge here.";
                 }
                 catch (Exception ex)
                 {
                     Log("Listener failed to start: " + ex);
                     _listener = null;
+                    _startError = ex.Message;
                 }
+            }
+        }
+
+        // Stops the listener and frees the port. Calls already being handled
+        // finish; later ones are refused (connection refused).
+        private static bool StopListener()
+        {
+            lock (_startLock)
+            {
+                HttpListener l = _listener;
+                _listener = null;
+                if (l == null) return false;
+                bool was = false;
+                try { was = l.IsListening; l.Stop(); l.Close(); }
+                catch (Exception ex) { Log("Listener stop: " + ex.Message); }
+                Log($"Listener stopped (port {Port} freed).");
+                return was;
             }
         }
 
@@ -383,6 +437,7 @@ namespace NavisworksMcpAddin
                     case "/clash/set-selections": return Handlers.ClashSetSelections(body);
                     case "/clash/run": return Handlers.ClashRun(body);
                     case "/clash/results": return Handlers.ClashResults(body);
+                    case "/clash/rename": return Handlers.ClashRename(body);
                     case "/clash/delete": return Handlers.ClashDelete(body);
                     case "/clash/group/create": return Handlers.ClashGroupCreate(body);
                     case "/clash/group/list": return Handlers.ClashGroupList(body);
@@ -411,6 +466,8 @@ namespace NavisworksMcpAddin
                     case "/viewpoints/folder/create": return Handlers.ViewpointFolderCreate(body);
                     case "/viewpoints/rename": return Handlers.ViewpointRename(body);
                     case "/viewpoints/move": return Handlers.ViewpointMove(body);
+                    case "/viewpoints/comment/add": return Handlers.ViewpointCommentAdd(body);
+                    case "/viewpoints/comment/edit": return Handlers.ViewpointCommentEdit(body);
 
                     default:
                         throw new InvalidOperationException($"unknown route: {path}");
