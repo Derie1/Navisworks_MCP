@@ -12,10 +12,21 @@ Claude Desktop, Claude Code, Codex или другому клиенту MCP — 
 ОВ и назначь их подрядчику», «выгрузи отчёт по коллизиям» — ассистент выполняет её инструментами
 плагина: файлы и подмодели, проверки коллизий, наборы, свойства, видовые точки, снимки вида.
 
-Мост включается только кнопкой **AI companion → MCP Bridge** в Navisworks; связь идёт лишь внутри
-компьютера (localhost).
+Мост включается только кнопкой **AI companion → MCP Bridge** в Navisworks и выключается кнопкой
+**Stop Bridge** рядом; связь идёт лишь внутри компьютера (localhost).
 
-**Новое в 2.5.0 — свойства, поиск, наборы, видовые точки, видимость:**
+**Новое в 2.5.1–2.5.3:**
+- Переименование проверок коллизий и их групп без потери результатов, статусов и комментариев —
+  по одной или заменой текста сразу во многих именах, с предварительным просмотром.
+- Кнопка **Stop Bridge** освобождает порт: мост можно перенести в другое окно Navisworks, не
+  закрывая первое. Если порт занят, MCP Bridge подсказывает, что мост, вероятно, работает в
+  другом окне.
+- Показ коллизии: камера больше не утыкается в маленькую коллизию — коллизия целиком в кадре.
+- Комментарии к видовым точкам: добавить, изменить текст или статус, удалить.
+- Все новые несгруппированные коллизии — одной командой в группу; очистка проверок от
+  результатов Resolved; долгий прогон проверок больше не обрывается по тайм-ауту.
+
+*В 2.5.0 — свойства, поиск, наборы, видовые точки, видимость:*
 - Ассистент видит, какие свойства есть в модели и какие у них значения, и ищет по
   нескольким условиям сразу — «трубы больше DN 100 на этажах E01 или E02», с числами,
   длинами и углами в их единицах.
@@ -61,10 +72,20 @@ A plugin for Autodesk Navisworks Manage / Simulate 2026 and 2027 that gives an A
 Claude Desktop, Claude Code, Codex or another MCP client — access to the open model: files and
 sub-models, clash tests, sets, properties, viewpoints, view captures.
 
-The bridge starts only from **AI companion → MCP Bridge** in Navisworks and talks only inside the
-computer (localhost).
+The bridge starts only from **AI companion → MCP Bridge** in Navisworks, stops with **Stop Bridge**
+next to it and talks only inside the computer (localhost).
 
-**New in 2.5.0 — properties, search, sets, viewpoints, visibility:**
+**New in 2.5.1–2.5.3:**
+- Rename clash tests and their groups without losing results, statuses and comments — one at a
+  time or by replacing a text in many names at once, with a preview.
+- **Stop Bridge** frees the port: the bridge can move to another Navisworks window without closing
+  the first one. If the port is taken, MCP Bridge says the bridge probably runs in another window.
+- Showing a clash: the camera no longer sits right on a small clash — the whole clash is in view.
+- Viewpoint comments: add, change text or status, delete.
+- All new ungrouped clashes into a group with one command; clean Resolved results out of tests;
+  a long clash run no longer breaks off on a time-out.
+
+*In 2.5.0 — properties, search, sets, viewpoints, visibility:*
 - The assistant sees which properties a model has and their values, and searches with
   several conditions at once — "pipes over DN 100 on levels E01 or E02", with numbers,
   lengths and angles in their units.
